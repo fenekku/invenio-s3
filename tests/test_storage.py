@@ -9,6 +9,7 @@ import shutil
 import tempfile
 from io import BytesIO
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 from invenio_files_rest.errors import (
@@ -340,6 +341,9 @@ def test_send_file(base_app, s3_storage):
         assert res.status_code == 302
         h = res.headers
         assert "Location" in h
+        assert h["Content-Disposition"] == "inline; filename=test.txt"
+        query = parse_qs(urlparse(h["Location"]).query)
+        assert query["response-content-disposition"] == ["inline; filename=test.txt"]
 
         res = s3_storage.send_file("myfilename.txt", mimetype="text/plain")
         assert res.status_code == 302
@@ -372,11 +376,25 @@ def test_non_unicode_filename(base_app, s3_storage):
                 "filename*=UTF-8''%C5%BC%C3%B3%C5%82%C4%87.dat",
             ]
         )
+        query = parse_qs(urlparse(res.headers["Location"]).query)
+        assert query["response-content-disposition"] == [
+            res.headers["Content-Disposition"]
+        ]
 
     with base_app.test_request_context():
         res = s3_storage.send_file("żółć.txt", mimetype="text/plain", checksum=checksum)
         assert res.status_code == 302
-        assert res.headers["Content-Disposition"] == "inline"
+        assert set(res.headers["Content-Disposition"].split("; ")) == set(
+            [
+                "inline",
+                "filename=zoc.txt",
+                "filename*=UTF-8''%C5%BC%C3%B3%C5%82%C4%87.txt",
+            ]
+        )
+        query = parse_qs(urlparse(res.headers["Location"]).query)
+        assert query["response-content-disposition"] == [
+            res.headers["Content-Disposition"]
+        ]
 
 
 def test_block_size(appctx, s3_path, s3_storage, get_md5):
